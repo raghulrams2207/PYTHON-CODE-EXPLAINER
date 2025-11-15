@@ -1,0 +1,154 @@
+import ast
+import asttokens
+import pyttsx3
+import contextlib
+import io
+
+# 🔊 Initialize text-to-speech engine
+engine = pyttsx3.init()
+
+def speak_once(text):
+    print(f"\n🗣️ {text}")
+    engine.say(text)
+    engine.runAndWait()
+
+def describe_operation(value):
+    if isinstance(value, ast.BinOp):
+        left = ast.unparse(value.left)
+        right = ast.unparse(value.right)
+        op_type = type(value.op).__name__
+        op_map = {
+            'Add': 'added to',
+            'Sub': 'subtracted from',
+            'Mult': 'multiplied by',
+            'Div': 'divided by',
+            'Mod': 'modulo',
+            'Pow': 'raised to the power of',
+        }
+        op_text = op_map.get(op_type, op_type)
+        return f"{left} is {op_text} {right}"
+    return ast.unparse(value)
+
+def explain_node(node):
+    if isinstance(node, ast.Assign):
+        targets = [ast.unparse(t) for t in node.targets]
+        value = node.value
+        if isinstance(value, ast.BinOp):
+            operation = describe_operation(value)
+            return f"{operation}, and the result is assigned to {', '.join(targets)}."
+        else:
+            val_text = ast.unparse(value)
+            return f"Assigns the value '{val_text}' to variable(s): {', '.join(targets)}."
+    elif isinstance(node, ast.AugAssign):
+        target = ast.unparse(node.target)
+        value = ast.unparse(node.value)
+        op = type(node.op).__name__
+        return f"Updates variable '{target}' using '{op}' with value '{value}'."
+    elif isinstance(node, ast.Expr) and isinstance(node.value, ast.Call):
+        func_name = ast.unparse(node.value.func)
+        args = [ast.unparse(arg) for arg in node.value.args]
+        return f"Calls function '{func_name}' with arguments: {', '.join(args)}."
+    elif isinstance(node, ast.FunctionDef):
+        params = [arg.arg for arg in node.args.args]
+        return f"Defines a function named '{node.name}' with parameters: {', '.join(params)}."
+    elif isinstance(node, ast.Return):
+        return f"Returns the value: {ast.unparse(node.value)}."
+    elif isinstance(node, ast.If):
+        condition = ast.unparse(node.test)
+        return f"Checks if condition '{condition}' is true."
+    elif isinstance(node, ast.For):
+        target = ast.unparse(node.target)
+        iter_ = ast.unparse(node.iter)
+        return f"Starts a for loop with variable '{target}' iterating over '{iter_}'."
+    elif isinstance(node, ast.While):
+        condition = ast.unparse(node.test)
+        return f"Starts a while loop that runs while '{condition}' is true."
+    elif isinstance(node, ast.Import):
+        modules = [alias.name for alias in node.names]
+        return f"Imports module(s): {', '.join(modules)}."
+    elif isinstance(node, ast.ImportFrom):
+        modules = [alias.name for alias in node.names]
+        return f"Imports {', '.join(modules)} from module '{node.module}'."
+    else:
+        return f"Performs operation: {ast.unparse(node)}."
+
+def explain_code(code):
+    try:
+        atok = asttokens.ASTTokens(code, parse=True)
+        explanations = []
+        for node in atok.tree.body:
+            line_text = atok.get_text(node).strip()
+            explanation = explain_node(node)
+            explanations.append((line_text, explanation))
+        return explanations, None
+    except SyntaxError as e:
+        return None, f"Syntax error on line {e.lineno}: {e.msg}"
+
+def execute_code(code):
+    output_buffer = io.StringIO()
+    with contextlib.redirect_stdout(output_buffer):
+        try:
+            exec(code, {})
+        except Exception as e:
+            return f"Runtime error: {e}"
+    return output_buffer.getvalue().strip()
+
+def edit_lines(lines):
+    while True:
+        print("\n📝 Current code:")
+        for i, line in enumerate(lines, start=1):
+            print(f"{i}: {line}")
+        print("\n✏️ To edit a line, type the line number. Press Enter to finish editing.")
+        choice = input("Edit line #: ").strip()
+        if choice == "":
+            break
+        if choice.isdigit():
+            idx = int(choice) - 1
+            if 0 <= idx < len(lines):
+                new_line = input(f"New content for line {choice}: ")
+                lines[idx] = new_line
+            else:
+                print("❌ Invalid line number.")
+        else:
+            print("❌ Please enter a valid number.")
+    return lines
+
+def main():
+    speak_once("Welcome to Python Code Explainer Bot. I will read and explain your Python code line by line.")
+
+    while True:
+        print("\n🔍 Enter your Python code below. Press Enter twice to finish.")
+        lines = []
+        while True:
+            line = input()
+            if line.strip() == "":
+                break
+            lines.append(line)
+
+        lines = edit_lines(lines)
+        code = "\n".join(lines)
+
+        explanations, error = explain_code(code)
+
+        if error:
+            print(f"\n❌ Error detected: {error}")
+        else:
+            print("\n📘 Explanation:\n")
+            for line, comment in explanations:
+                print(f"{line}  # {comment}")
+
+            print("\n🧪 Output:\n")
+            result = execute_code(code)
+            print(result if result else "[No output]")
+
+        print("\n💬 Would you like to explain another Python code?")
+        print("Press Enter to continue or type 'done' to exit.")
+        response = input("Your response: ").strip().lower()
+        if response == "done":
+            farewell = "Thank you for using the Python Code Explainer Bot. Goodbye!"
+            print(f"\n👋 {farewell}")
+            speak_once(farewell)
+            break
+
+if __name__ == "__main__":
+    main()
